@@ -165,6 +165,34 @@ namespace ElevatorControlSystem
             CurrentDirection = Direction.None;
             CloseDoor().Wait();
         }
+
+        // Devuelve la próxima solicitud de piso (si existe)
+        public int? NextRequest
+        {
+            get
+            {
+                lock (_lockObject)
+                {
+                    if (_requestQueue.Count > 0)
+                    {
+                        return _requestQueue.Peek().TargetFloor;
+                    }
+                    return null;
+                }
+            }
+        }
+
+        // Propiedad para obtener las solicitudes pendientes
+        public List<ElevatorRequest> PendingRequests
+        {
+            get
+            {
+                lock (_lockObject)
+                {
+                    return new List<ElevatorRequest>(_requestQueue);
+                }
+            }
+        }
     }
 
     public enum Direction

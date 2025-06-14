@@ -99,7 +99,7 @@ namespace ElevatorControlSystem.Models
         /// <summary>
         /// Solicitud asociada al evento, si existe.
         /// </summary>
-        public ElevatorRequest Request { get; }
+        public ElevatorRequest? Request { get; }
 
         // ... existing code ...
     }
