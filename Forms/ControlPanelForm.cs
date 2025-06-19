@@ -28,7 +28,7 @@ namespace ElevatorControlSystem.Forms
         private readonly ImageList _buttonIcons = new ImageList();
         private bool _iconsEnabled = true;
 
-        public ControlPanelForm(MainForm mainForm)
+        public ControlPanelForm(ElevatorControlSystem.Forms.MainForm mainForm)
         {
             _mainForm = mainForm;
             InitializeIcons();

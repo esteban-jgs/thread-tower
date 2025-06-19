@@ -390,6 +390,14 @@ namespace ElevatorControlSystem.Forms
             building?.SetElevatorSpeed(elevatorId, speed);
         }
 
+        public void SetAllElevatorsSpeed(int speed)
+        {
+             foreach (var building in _buildings)
+             {
+                   building.SetAllElevatorsSpeed(speed);
+              }
+        }
+
         private void RestartButton_Click(object? sender, EventArgs e)
         {
             // Mostrar el formulario de configuración nuevamente

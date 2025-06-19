@@ -1,6 +1,7 @@
 using System;
 using System.Windows.Forms;
 using ElevatorControlSystem.Models;
+using ElevatorControlSystem;
 using ElevatorControlSystem.Forms;
 
 namespace ElevatorControlSystem
@@ -13,7 +14,7 @@ namespace ElevatorControlSystem
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
-            var mainForm = new MainForm();
+            var mainForm = new ElevatorControlSystem.Forms.MainForm();  
             var controlPanel = new ControlPanelForm(mainForm);
 
             using (var configForm = new ConfigurationForm())
