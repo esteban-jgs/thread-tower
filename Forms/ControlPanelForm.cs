@@ -1,8 +1,10 @@
 using System;
 using System.Drawing;
 using System.Windows.Forms;
+using ElevatorControlSystem.Models;
+using ElevatorControlSystem.Forms;
 
-namespace ElevatorControlSystem
+namespace ElevatorControlSystem.Forms
 {
     public class ControlPanelForm : Form
     {
