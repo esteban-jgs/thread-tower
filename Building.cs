@@ -39,6 +39,21 @@ namespace ElevatorControlSystem
             OnElevatorStateChanged?.Invoke(this, new BuildingEventArgs(Id, e));
         }
 
+        public void CallElevatorToFloor(int floor)
+        {
+  
+             var selectedElevator = FindBestElevator(floor);
+             if (selectedElevator == null) return;
+    
+  
+             var request = new ElevatorRequest(floor, false, null);
+              selectedElevator.AddRequest(request);
+    
+   
+              OnElevatorStateChanged?.Invoke(this, new BuildingEventArgs(Id, 
+               new ElevatorEventArgs(selectedElevator.Id, selectedElevator.CurrentFloor, request)));
+        }
+
         public void RequestElevator(int floor, int elevatorId, bool isSpecialOrder = false, string? specialCode = null)
         {
             var elevator = Elevators.FirstOrDefault(e => e.Id == elevatorId);
@@ -53,13 +68,17 @@ namespace ElevatorControlSystem
 
         private Elevator? FindBestElevator(int targetFloor)
         {
-            // If there's a special order active, find that elevator
-            var specialOrderElevator = Elevators.FirstOrDefault(e => e.IsSpecialOrderActive);
-            if (specialOrderElevator != null) return specialOrderElevator;
-
-            // Find the closest available elevator
-            return Elevators
-                .OrderBy(e => Math.Abs(e.CurrentFloor - targetFloor))
+      
+            var elevatorInFloor = Elevators.FirstOrDefault(e => 
+              e.CurrentFloor == targetFloor && 
+             !e.IsSpecialOrderActive);
+    
+             if (elevatorInFloor != null) 
+                return elevatorInFloor;
+    
+             return Elevators
+                 .Where(e => !e.IsSpecialOrderActive)
+                 .OrderBy(e => Math.Abs(e.CurrentFloor - targetFloor))
                 .FirstOrDefault();
         }
 

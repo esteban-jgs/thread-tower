@@ -53,6 +53,8 @@ namespace ElevatorControlSystem
         private Button _groundFloorButton = null!;
         private Button _topFloorButton = null!;
         private Button _restartButton = null!;
+        private int _clickedBuildingId = -1;
+        private int _clickedFloorId = -1;
 
         public MainForm()
         {
@@ -90,7 +92,6 @@ namespace ElevatorControlSystem
 
         private void MainForm_Resize(object? sender, EventArgs e)
         {
-            // Siempre a 20px del borde izquierdo e inferior
             _restartButton.Location = new System.Drawing.Point(MAIN_MARGIN, this.ClientSize.Height - _restartButton.Height - 20);
         }
 
@@ -133,17 +134,14 @@ namespace ElevatorControlSystem
                 int y = yOffset;
                 int buildingHeight = building.NumberOfFloors * FLOOR_HEIGHT + 32;
 
-                // Sombra edificio
                 DrawRoundedRect(g, new Rectangle(x + _sombraOffset, y + _sombraOffset, BUILDING_WIDTH, buildingHeight), _radioBorde, new SolidBrush(_colorSombra));
-                // Fondo edificio
+
                 DrawRoundedRect(g, new Rectangle(x, y, BUILDING_WIDTH, buildingHeight), _radioBorde, new SolidBrush(_colorFondoEdificio));
-                // Borde edificio
+
                 using (var pen = new Pen(_colorBordeEdificio, 2))
                     DrawRoundedRect(g, new Rectangle(x, y, BUILDING_WIDTH, buildingHeight), _radioBorde, null, pen);
-                // Título edificio
                 g.DrawString($"Edificio {building.Id}", _fontSubtitulo, _brushTexto, x + 24, y - 36);
 
-                // Pisos y paneles
                 for (int floor = 0; floor < building.NumberOfFloors; floor++)
                 {
                     int pisoY = y + (building.NumberOfFloors - floor - 1) * FLOOR_HEIGHT + 16;
@@ -152,7 +150,6 @@ namespace ElevatorControlSystem
                     DrawFloorPanel(g, x + BUILDING_WIDTH - 44, pisoY + 8);
                 }
 
-                // Ascensores
                 int totalElevatorSpace = (BUILDING_WIDTH - 64);
                 int elevatorSpacing = 0;
                 if (building.Elevators.Count > 1)
@@ -185,6 +182,26 @@ namespace ElevatorControlSystem
                     }
                 }
             }
+            foreach (var building in _buildings)
+    {
+        int buildingIndex = building.Id - 1;
+        int buildingX = buildingIndex * (BUILDING_WIDTH + BUILDING_MARGIN) + BUILDING_MARGIN;
+        int buildingY = yOffset;
+
+        foreach (var elevator in building.Elevators)
+        {
+            var pendingRequests = elevator.PendingRequests;
+            
+            foreach (var request in pendingRequests)
+            {
+                int floorY = buildingY + (building.NumberOfFloors - request.TargetFloor) * FLOOR_HEIGHT + 16;
+                int indicatorX = buildingX + BUILDING_WIDTH - 60;
+                int indicatorY = floorY + 15;
+
+                g.FillEllipse(Brushes.Orange, indicatorX, indicatorY, 10, 10);
+            }
+        }
+    }
         }
 
         private void DrawFloorPanel(Graphics g, int x, int y)
@@ -194,8 +211,55 @@ namespace ElevatorControlSystem
             g.DrawString("▲", _fontPeque, Brushes.Black, x + 2, y);
             g.FillRectangle(Brushes.LightGray, x, y + 20, 15, 15);
             g.DrawRectangle(Pens.Black, x, y + 20, 15, 15);
-            g.DrawString("▼", _fontPeque, Brushes.Black, x + 2, y + 20);
+            g.DrawString("▼", _fontPeque, Brushes.Black, x + 2, y + 20);    
         }
+
+        public void CallElevatorToFloor(int buildingId, int floor)
+        {
+            if (buildingId < 1 || buildingId > _buildings.Count)
+            return;
+
+            var building = _buildings[buildingId - 1];
+            building.CallElevatorToFloor(floor);
+    
+   
+            this.Invalidate();
+        }
+
+        protected override void OnMouseClick(MouseEventArgs e)
+{
+    base.OnMouseClick(e);
+    
+    int yOffset = MAIN_MARGIN + 140;
+    
+    for (int i = 0; i < _buildings.Count; i++)
+    {
+        var building = _buildings[i];
+        int buildingX = i * (BUILDING_WIDTH + BUILDING_MARGIN) + BUILDING_MARGIN;
+        int buildingY = yOffset;
+        
+        for (int floor = 0; floor < building.NumberOfFloors; floor++)
+        {
+            int floorY = buildingY + (building.NumberOfFloors - floor - 1) * FLOOR_HEIGHT + 16;
+            int buttonX = buildingX + BUILDING_WIDTH - 44;
+            int buttonY = floorY + 8;
+            
+            Rectangle upButtonRect = new Rectangle(buttonX, buttonY, 15, 15);
+            if (upButtonRect.Contains(e.Location))
+            {
+                CallElevatorToFloor(i + 1, floor + 1);
+                return;
+            }
+            
+            Rectangle downButtonRect = new Rectangle(buttonX, buttonY + 20, 15, 15);
+            if (downButtonRect.Contains(e.Location))
+            {
+                CallElevatorToFloor(i + 1, floor + 1);
+                return;
+            }
+        }
+    }
+}
 
         private void DrawRequestPanel(Graphics g)
         {
@@ -216,7 +280,6 @@ namespace ElevatorControlSystem
             int requestY = y + padding + 32;
             g.DrawString("Solicitudes Pendientes:", _fontNormal, _brushTexto, panelX + padding, requestY);
             requestY += 24;
-            // Mostrar solicitudes pendientes por edificio y ascensor
             foreach (var building in _buildings)
             {
                 g.DrawString($"Edificio {building.Id}", _fontPeque, _brushTexto, panelX + padding, requestY);
@@ -399,7 +462,6 @@ namespace ElevatorControlSystem
 
         private void RestartButton_Click(object? sender, EventArgs e)
         {
-            // Mostrar el formulario de configuración nuevamente
             using (var configForm = new ConfigurationForm())
             {
                 if (configForm.ShowDialog() == DialogResult.OK)
@@ -409,7 +471,6 @@ namespace ElevatorControlSystem
                         configForm.FloorsPerBuilding,
                         configForm.ElevatorsPerBuilding
                     );
-                    // Forzar repintado
                     this.Invalidate();
                 }
             }
