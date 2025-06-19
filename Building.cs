@@ -20,7 +20,6 @@ namespace ElevatorControlSystem
             Elevators = new List<Elevator>();
             IsPaused = false;
 
-            // Initialize elevators
             for (int i = 0; i < numberOfElevators; i++)
             {
                 var elevator = new Elevator(i + 1);
@@ -42,13 +41,14 @@ namespace ElevatorControlSystem
 
         public void RequestElevator(int floor, int elevatorId, bool isSpecialOrder = false, string? specialCode = null)
         {
-            if (IsPaused) return;
-
             var elevator = Elevators.FirstOrDefault(e => e.Id == elevatorId);
             if (elevator == null) return;
 
             var request = new ElevatorRequest(floor, isSpecialOrder, specialCode);
             elevator.AddRequest(request);
+
+            OnElevatorStateChanged?.Invoke(this, new BuildingEventArgs(Id, 
+        new ElevatorEventArgs(elevator.Id, elevator.CurrentFloor, request)));
         }
 
         private Elevator? FindBestElevator(int targetFloor)
