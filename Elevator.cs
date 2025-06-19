@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -16,7 +17,8 @@ namespace ElevatorControlSystem
         public Direction CurrentDirection { get; private set; }
         public int Speed { get; set; } = 1000; // Default speed in milliseconds
 
-        private readonly Queue<ElevatorRequest> _requestQueue;
+        // Modificamos la estructura para manejar mejor las solicitudes
+        private readonly List<ElevatorRequest> _requestList;
         private readonly object _lockObject = new object();
         private CancellationTokenSource _cancellationTokenSource;
         private static readonly object _specialOrderLock = new object();
@@ -34,7 +36,7 @@ namespace ElevatorControlSystem
             IsPaused = false;
             IsDoorOpen = false;
             CurrentDirection = Direction.None;
-            _requestQueue = new Queue<ElevatorRequest>();
+            _requestList = new List<ElevatorRequest>();
             _cancellationTokenSource = new CancellationTokenSource();
         }
 
@@ -50,13 +52,17 @@ namespace ElevatorControlSystem
                         {
                             return; // Reject special order if another is active
                         }
-                        _requestQueue.Clear(); // Clear all other requests
-                        _requestQueue.Enqueue(request);
+                        _requestList.Clear(); // Clear all other requests
+                        _requestList.Add(request);
                     }
                 }
                 else
                 {
-                    _requestQueue.Enqueue(request);
+                    // Verificar si la solicitud ya existe para el mismo piso
+                    if (!_requestList.Any(r => r.TargetFloor == request.TargetFloor))
+                    {
+                        _requestList.Add(request);
+                    }
                 }
 
                 if (!IsMoving && !IsPaused)
@@ -79,51 +85,155 @@ namespace ElevatorControlSystem
 
         private async Task ProcessRequestsAsync(CancellationToken cancellationToken)
         {
-            while (!cancellationToken.IsCancellationRequested && _requestQueue.Count > 0 && !IsPaused)
+            while (!cancellationToken.IsCancellationRequested && _requestList.Count > 0 && !IsPaused)
             {
-                var request = _requestQueue.Peek();
-                
-                if (request.IsSpecialOrder)
+                // Encontrar la siguiente solicitud a atender según optimización de recorrido
+                ElevatorRequest nextRequest;
+                int? intermediateStop;
+
+                lock (_lockObject)
                 {
-                    IsSpecialOrderActive = true;
+                    // Si hay una orden especial, esa tiene prioridad absoluta
+                    var specialOrder = _requestList.FirstOrDefault(r => r.IsSpecialOrder);
+                    if (specialOrder != null)
+                    {
+                        IsSpecialOrderActive = true;
+                        nextRequest = specialOrder;
+                    }
+                    else
+                    {
+                        // Si no estamos en movimiento, tomamos la solicitud más antigua
+                        if (CurrentDirection == Direction.None)
+                        {
+                            nextRequest = _requestList[0]; // La más antigua
+                            CurrentDirection = nextRequest.TargetFloor > CurrentFloor ? Direction.Up : Direction.Down;
+                        }
+                        else
+                        {
+                            // Continuamos en la dirección actual, buscando la solicitud más lejana en esa dirección
+                            if (CurrentDirection == Direction.Up)
+                            {
+                                nextRequest = _requestList
+                                    .Where(r => r.TargetFloor > CurrentFloor)
+                                    .OrderByDescending(r => r.TargetFloor)
+                                    .FirstOrDefault();
+                                
+                                // Si no hay solicitudes hacia arriba, cambiar dirección
+                                if (nextRequest == null)
+                                {
+                                    CurrentDirection = Direction.Down;
+                                    nextRequest = _requestList
+                                        .Where(r => r.TargetFloor < CurrentFloor)
+                                        .OrderBy(r => r.TargetFloor)
+                                        .FirstOrDefault();
+                                }
+                            }
+                            else // Direction.Down
+                            {
+                                nextRequest = _requestList
+                                    .Where(r => r.TargetFloor < CurrentFloor)
+                                    .OrderBy(r => r.TargetFloor)
+                                    .FirstOrDefault();
+                                
+                                // Si no hay solicitudes hacia abajo, cambiar dirección
+                                if (nextRequest == null)
+                                {
+                                    CurrentDirection = Direction.Up;
+                                    nextRequest = _requestList
+                                        .Where(r => r.TargetFloor > CurrentFloor)
+                                        .OrderByDescending(r => r.TargetFloor)
+                                        .FirstOrDefault();
+                                }
+                            }
+                            
+                            // Si aún así no hay solicitudes, tomar cualquiera
+                            if (nextRequest == null)
+                            {
+                                nextRequest = _requestList[0];
+                                CurrentDirection = nextRequest.TargetFloor > CurrentFloor ? Direction.Up : Direction.Down;
+                            }
+                        }
+                    }
                 }
 
-                await MoveToFloor(request.TargetFloor, cancellationToken);
+                // Mover hacia la solicitud objetivo, deteniéndose en solicitudes intermedias
+                await MoveTowardRequestWithIntermediateStops(nextRequest.TargetFloor, cancellationToken);
                 
                 if (cancellationToken.IsCancellationRequested) break;
 
+                // Llegamos al piso objetivo, atender la solicitud
                 await OpenDoor();
-                await Task.Delay(2000, cancellationToken); // Wait for door to stay open
+                await Task.Delay(2000, cancellationToken); // Esperar para que entren/salgan pasajeros
                 await CloseDoor();
 
-                OnRequestCompleted?.Invoke(this, new ElevatorEventArgs(Id, CurrentFloor, request));
-                _requestQueue.Dequeue();
-
-                if (request.IsSpecialOrder)
+                // Marcar solicitud como completada y quitarla de la lista
+                lock (_lockObject)
                 {
-                    IsSpecialOrderActive = false;
+                    _requestList.Remove(nextRequest);
+                    OnRequestCompleted?.Invoke(this, new ElevatorEventArgs(Id, CurrentFloor, nextRequest));
+                    
+                    if (nextRequest.IsSpecialOrder)
+                    {
+                        IsSpecialOrderActive = false;
+                    }
+                    
+                    // Si no quedan solicitudes, detener el ascensor
+                    if (_requestList.Count == 0)
+                    {
+                        CurrentDirection = Direction.None;
+                    }
                 }
             }
 
             IsMoving = false;
-            CurrentDirection = Direction.None;
         }
 
-        private async Task MoveToFloor(int targetFloor, CancellationToken cancellationToken)
+        // Nuevo método para moverse hacia un destino con paradas intermedias
+        private async Task MoveTowardRequestWithIntermediateStops(int targetFloor, CancellationToken cancellationToken)
         {
-             IsMoving = true;
-             CurrentDirection = targetFloor > CurrentFloor ? Direction.Up : Direction.Down;
-
-             while (CurrentFloor != targetFloor && !cancellationToken.IsCancellationRequested)
+            IsMoving = true;
+            Direction moveDirection = targetFloor > CurrentFloor ? Direction.Up : Direction.Down;
+            CurrentDirection = moveDirection;
+            
+            while (CurrentFloor != targetFloor && !cancellationToken.IsCancellationRequested)
             {
-                   int currentSpeed = Speed;
-        
-                  await Task.Delay(currentSpeed, cancellationToken);
-        
-                  if (cancellationToken.IsCancellationRequested) break;
-
-                  CurrentFloor += CurrentDirection == Direction.Up ? 1 : -1;
-                  OnFloorChanged?.Invoke(this, new ElevatorEventArgs(Id, CurrentFloor, null));
+                // Avanzar un piso en la dirección correcta
+                int nextFloor = CurrentFloor + (moveDirection == Direction.Up ? 1 : -1);
+                
+                // Esperar según la velocidad configurada
+                int currentSpeed = Speed;
+                await Task.Delay(currentSpeed, cancellationToken);
+                
+                if (cancellationToken.IsCancellationRequested) break;
+                
+                // Movernos al siguiente piso
+                CurrentFloor = nextFloor;
+                OnFloorChanged?.Invoke(this, new ElevatorEventArgs(Id, CurrentFloor, null));
+                
+                // Verificar si hay alguna solicitud para este piso
+                bool stopHere = false;
+                ElevatorRequest? requestHere = null;
+                
+                lock (_lockObject)
+                {
+                    requestHere = _requestList.FirstOrDefault(r => r.TargetFloor == CurrentFloor && r != _requestList.FirstOrDefault(req => req.TargetFloor == targetFloor));
+                    stopHere = requestHere != null;
+                }
+                
+                // Si hay una solicitud para este piso, detenernos
+                if (stopHere && requestHere != null)
+                {
+                    await OpenDoor();
+                    await Task.Delay(2000, cancellationToken); // Tiempo para entrar/salir
+                    await CloseDoor();
+                    
+                    // Marcar la solicitud intermedia como completada
+                    lock (_lockObject)
+                    {
+                        _requestList.Remove(requestHere);
+                        OnRequestCompleted?.Invoke(this, new ElevatorEventArgs(Id, CurrentFloor, requestHere));
+                    }
+                }
             }
         }
 
@@ -168,30 +278,51 @@ namespace ElevatorControlSystem
             CloseDoor().Wait();
         }
 
-        // Devuelve la próxima solicitud de piso (si existe)
+        // Propiedad para obtener la próxima solicitud
         public int? NextRequest
         {
             get
             {
                 lock (_lockObject)
                 {
-                    if (_requestQueue.Count > 0)
+                    if (_requestList.Count > 0)
                     {
-                        return _requestQueue.Peek().TargetFloor;
+                        // Intentamos predecir cuál será la próxima parada según la dirección actual
+                        if (CurrentDirection == Direction.Up)
+                        {
+                            var next = _requestList
+                                .Where(r => r.TargetFloor > CurrentFloor)
+                                .OrderBy(r => r.TargetFloor)
+                                .FirstOrDefault();
+                            
+                            if (next != null)
+                                return next.TargetFloor;
+                        }
+                        else if (CurrentDirection == Direction.Down)
+                        {
+                            var next = _requestList
+                                .Where(r => r.TargetFloor < CurrentFloor)
+                                .OrderByDescending(r => r.TargetFloor)
+                                .FirstOrDefault();
+                            
+                            if (next != null)
+                                return next.TargetFloor;
+                        }
+                        
+                        return _requestList[0].TargetFloor;
                     }
                     return null;
                 }
             }
         }
 
-        // Propiedad para obtener las solicitudes pendientes
         public List<ElevatorRequest> PendingRequests
         {
             get
             {
                 lock (_lockObject)
                 {
-                    return new List<ElevatorRequest>(_requestQueue);
+                    return new List<ElevatorRequest>(_requestList);
                 }
             }
         }
@@ -199,38 +330,41 @@ namespace ElevatorControlSystem
 
     public enum Direction
     {
+        None,
         Up,
-        Down,
-        None
+        Down
     }
 
     public class ElevatorRequest
     {
-        public int TargetFloor { get; set; }
-        public bool IsSpecialOrder { get; set; }
-        public string? SpecialCode { get; set; }
-        public DateTime RequestTime { get; set; }
+        public int TargetFloor { get; }
+        public bool IsSpecialOrder { get; }
+        public string? SpecialOrderCode { get; }
 
-        public ElevatorRequest(int targetFloor, bool isSpecialOrder = false, string? specialCode = null)
+        public ElevatorRequest(int targetFloor, bool isSpecialOrder = false, string? specialOrderCode = null)
         {
             TargetFloor = targetFloor;
             IsSpecialOrder = isSpecialOrder;
-            SpecialCode = specialCode;
-            RequestTime = DateTime.Now;
+            SpecialOrderCode = specialOrderCode;
         }
     }
 
     public class ElevatorEventArgs : EventArgs
     {
         public int ElevatorId { get; }
-        public int Floor { get; }
-        public ElevatorRequest Request { get; }
+        public int CurrentFloor { get; }
+        public ElevatorRequest? Request { get; }
 
-        public ElevatorEventArgs(int elevatorId, int floor, ElevatorRequest request)
+        public ElevatorEventArgs(int elevatorId, int currentFloor, ElevatorRequest? request)
         {
             ElevatorId = elevatorId;
-            Floor = floor;
+            CurrentFloor = currentFloor;
             Request = request;
         }
     }
-} 
+
+
+}
+
+
+
