@@ -14,7 +14,6 @@ namespace ElevatorControlSystem
             var mainForm = new MainForm();
             var controlPanel = new ControlPanelForm(mainForm);
 
-            // Show configuration dialog
             using (var configForm = new ConfigurationForm())
             {
                 if (configForm.ShowDialog() == DialogResult.OK)
@@ -29,9 +28,12 @@ namespace ElevatorControlSystem
                     controlPanel.UpdateFloorCount(configForm.FloorsPerBuilding);
                     controlPanel.UpdateElevatorCount(configForm.ElevatorsPerBuilding);
 
-                    // Show both forms
+                    mainForm.Show();
+                    
                     controlPanel.Show();
-                    Application.Run(mainForm);
+                    controlPanel.BringToFront();
+                    
+                    Application.Run(new ApplicationContext(mainForm));
                 }
             }
         }

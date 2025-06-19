@@ -1,25 +1,27 @@
 {
   "format": 1,
   "restore": {
-    "C:\\Users\\User\\Desktop\\UNIVERSIDAD\\TERCER AÑO\\CICLO I\\OPERATIVOS\\TAREAS\\TAREA II\\ThreadTower\\ElevatorControlSystem.csproj": {}
+    "C:\\Users\\Usuario\\Desktop\\Thread-tower\\ThreadTower\\ElevatorControlSystem.csproj": {}
   },
   "projects": {
-    "C:\\Users\\User\\Desktop\\UNIVERSIDAD\\TERCER AÑO\\CICLO I\\OPERATIVOS\\TAREAS\\TAREA II\\ThreadTower\\ElevatorControlSystem.csproj": {
+    "C:\\Users\\Usuario\\Desktop\\Thread-tower\\ThreadTower\\ElevatorControlSystem.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "C:\\Users\\User\\Desktop\\UNIVERSIDAD\\TERCER AÑO\\CICLO I\\OPERATIVOS\\TAREAS\\TAREA II\\ThreadTower\\ElevatorControlSystem.csproj",
+        "projectUniqueName": "C:\\Users\\Usuario\\Desktop\\Thread-tower\\ThreadTower\\ElevatorControlSystem.csproj",
         "projectName": "ElevatorControlSystem",
-        "projectPath": "C:\\Users\\User\\Desktop\\UNIVERSIDAD\\TERCER AÑO\\CICLO I\\OPERATIVOS\\TAREAS\\TAREA II\\ThreadTower\\ElevatorControlSystem.csproj",
-        "packagesPath": "C:\\Users\\User\\.nuget\\packages\\",
-        "outputPath": "C:\\Users\\User\\Desktop\\UNIVERSIDAD\\TERCER AÑO\\CICLO I\\OPERATIVOS\\TAREAS\\TAREA II\\ThreadTower\\obj\\",
+        "projectPath": "C:\\Users\\Usuario\\Desktop\\Thread-tower\\ThreadTower\\ElevatorControlSystem.csproj",
+        "packagesPath": "C:\\Users\\Usuario\\.nuget\\packages\\",
+        "outputPath": "C:\\Users\\Usuario\\Desktop\\Thread-tower\\ThreadTower\\obj\\",
         "projectStyle": "PackageReference",
         "configFilePaths": [
-          "C:\\Users\\User\\AppData\\Roaming\\NuGet\\NuGet.Config"
+          "C:\\Users\\Usuario\\AppData\\Roaming\\NuGet\\NuGet.Config",
+          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
         ],
         "originalTargetFrameworks": [
           "net6.0-windows"
         ],
         "sources": {
+          "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
           "https://api.nuget.org/v3/index.json": {}
         },
         "frameworks": {
@@ -56,7 +58,7 @@
               "privateAssets": "none"
             }
           },
-          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\6.0.428\\RuntimeIdentifierGraph.json"
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\7.0.302\\RuntimeIdentifierGraph.json"
         }
       }
     }
