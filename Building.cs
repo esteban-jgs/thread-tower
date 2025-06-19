@@ -98,6 +98,14 @@ namespace ElevatorControlSystem
             }
         }
 
+        public void SetAllElevatorsSpeed(int speed)
+        {
+            foreach (var elevator in Elevators)
+            {
+                elevator.Speed = speed;
+            }
+        }
+
         public void OpenElevatorDoor(int elevatorId)
         {
             var elevator = Elevators.FirstOrDefault(e => e.Id == elevatorId);

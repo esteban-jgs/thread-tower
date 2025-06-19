@@ -30,6 +30,7 @@ namespace ElevatorControlSystem
             _mainForm = mainForm;
             InitializeIcons();
             InitializeComponent();
+            _speedSelector.SelectedIndexChanged += SpeedSelector_SelectedIndexChanged;
         }
 
         private void InitializeIcons()
@@ -402,7 +403,54 @@ namespace ElevatorControlSystem
             bool isSpecialOrder = _specialOrderCheckbox.Checked;
             string? specialCode = isSpecialOrder ? _specialOrderCode.Text : null;
 
+            UpdateElevatorSpeed(building, elevator);
+    
             _mainForm.RequestElevator(building, floor, elevator, isSpecialOrder, specialCode);
+        }
+
+        private void UpdateElevatorSpeed(int buildingId, int elevatorId)
+        {
+            int speedValue;
+            string speedText = "";
+
+             switch (_speedSelector.SelectedIndex)
+            {
+               case 0: // Lento
+                  speedValue = 2000; 
+                  speedText = "lenta";
+                   break;
+               case 1: // Normal
+                   speedValue = 1000; 
+                   speedText = "normal";
+                  break;
+               case 2: // Rápido
+                 speedValue = 500;  
+                 speedText = "rápida";
+                 break;
+               default:
+                 speedValue = 1000; 
+                 speedText = "normal";
+                  break;
+            }
+    
+            _mainForm.SetAllElevatorsSpeed(speedValue);
+
+            var tooltip = new ToolTip();
+            tooltip.Show($"Velocidad cambiada a {speedText} para todos los ascensores", 
+                      _speedSelector, 
+                      _speedSelector.Width, 
+                       0, 
+                       1500);             
+        }
+
+        private void SpeedSelector_SelectedIndexChanged(object? sender, EventArgs e)
+        {
+           if (_buildingSelector.SelectedIndex != -1 && _elevatorSelector.SelectedIndex != -1)
+          {
+             int building = _buildingSelector.SelectedIndex + 1;
+             int elevator = _elevatorSelector.SelectedIndex + 1;
+              UpdateElevatorSpeed(building, elevator);
+          }
         }
 
         private void PauseButton_Click(object? sender, EventArgs e)

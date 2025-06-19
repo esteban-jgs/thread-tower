@@ -111,17 +111,19 @@ namespace ElevatorControlSystem
 
         private async Task MoveToFloor(int targetFloor, CancellationToken cancellationToken)
         {
-            IsMoving = true;
-            CurrentDirection = targetFloor > CurrentFloor ? Direction.Up : Direction.Down;
+             IsMoving = true;
+             CurrentDirection = targetFloor > CurrentFloor ? Direction.Up : Direction.Down;
 
-            while (CurrentFloor != targetFloor && !cancellationToken.IsCancellationRequested)
+             while (CurrentFloor != targetFloor && !cancellationToken.IsCancellationRequested)
             {
-                await Task.Delay(Speed, cancellationToken);
-                
-                if (cancellationToken.IsCancellationRequested) break;
+                   int currentSpeed = Speed;
+        
+                  await Task.Delay(currentSpeed, cancellationToken);
+        
+                  if (cancellationToken.IsCancellationRequested) break;
 
-                CurrentFloor += CurrentDirection == Direction.Up ? 1 : -1;
-                OnFloorChanged?.Invoke(this, new ElevatorEventArgs(Id, CurrentFloor, null));
+                  CurrentFloor += CurrentDirection == Direction.Up ? 1 : -1;
+                  OnFloorChanged?.Invoke(this, new ElevatorEventArgs(Id, CurrentFloor, null));
             }
         }
 
