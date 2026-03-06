@@ -171,10 +171,3 @@ User-generated commands requesting transportation between floors.
 Manages global execution, synchronization, and interaction with the graphical interface.
 
 ---
-
-## Running the Project
-
-1. Clone the repository
-
-```bash
-git clone https://github.com/your-username/threadtower.git
