@@ -1,234 +1,306 @@
-using System;
-using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
-
 namespace ElevatorControlSystem.Models
 {
     public class Elevator
     {
-        public int Id { get; private set; }
-        public int CurrentFloor { get; private set; }
+        private const int DoorOpenMilliseconds = 2000;
+
+        // Ascensor que tiene la orden especial. Es compartido por todos los edificios:
+        // solo uno puede ejecutarla a la vez.
+        private static Elevator? _specialOrderOwner;
+
+        private readonly List<ElevatorRequest> _requests = new();
+        private readonly object _lock = new();
+        private CancellationTokenSource _cancellation = new();
+
+        public int Id { get; }
+        public int CurrentFloor { get; private set; } = 1;
         public bool IsMoving { get; private set; }
-        public bool IsSpecialOrderActive { get; private set; }
         public bool IsPaused { get; private set; }
         public bool IsDoorOpen { get; private set; }
-        public Direction CurrentDirection { get; private set; }
-        public int Speed { get; set; } = 1000; // Default speed in milliseconds
+        public Direction CurrentDirection { get; private set; } = Direction.None;
+        public int Speed { get; set; } = 1000; // Milisegundos por piso
 
-        private readonly Queue<ElevatorRequest> _requestQueue;
-        private readonly object _lockObject = new object();
-        private CancellationTokenSource _cancellationTokenSource;
-        private static readonly object _specialOrderLock = new object();
+        public bool IsSpecialOrderActive => Volatile.Read(ref _specialOrderOwner) == this;
 
-        public event EventHandler<ElevatorEventArgs> OnFloorChanged = delegate { };
-        public event EventHandler<ElevatorEventArgs> OnDoorStateChanged = delegate { };
-        public event EventHandler<ElevatorEventArgs> OnRequestCompleted = delegate { };
+        public event EventHandler<ElevatorEventArgs>? OnFloorChanged;
+        public event EventHandler<ElevatorEventArgs>? OnDoorStateChanged;
+        public event EventHandler<ElevatorEventArgs>? OnRequestCompleted;
 
         public Elevator(int id)
         {
             Id = id;
-            CurrentFloor = 1;
-            IsMoving = false;
-            IsSpecialOrderActive = false;
-            IsPaused = false;
-            IsDoorOpen = false;
-            CurrentDirection = Direction.None;
-            _requestQueue = new Queue<ElevatorRequest>();
-            _cancellationTokenSource = new CancellationTokenSource();
         }
 
-        public void AddRequest(ElevatorRequest request)
+        // Devuelve false si la solicitud se rechaza: ya hay una orden especial en curso
+        // o el piso ya estaba en la lista.
+        public bool AddRequest(ElevatorRequest request)
         {
-            lock (_lockObject)
+            lock (_lock)
             {
                 if (request.IsSpecialOrder)
                 {
-                    lock (_specialOrderLock)
+                    if (Interlocked.CompareExchange(ref _specialOrderOwner, this, null) != null)
                     {
-                        if (IsSpecialOrderActive)
-                        {
-                            return; // Reject special order if another is active
-                        }
-                        _requestQueue.Clear(); // Clear all other requests
-                        _requestQueue.Enqueue(request);
+                        return false;
                     }
+
+                    _requests.Clear();
+                    _requests.Add(request);
                 }
                 else
                 {
-                    _requestQueue.Enqueue(request);
+                    if (_requests.Any(r => r.TargetFloor == request.TargetFloor))
+                    {
+                        return false;
+                    }
+
+                    _requests.Add(request);
                 }
 
-                if (!IsMoving && !IsPaused)
+                // La orden especial interrumpe el recorrido actual
+                if (!IsPaused && (!IsMoving || request.IsSpecialOrder))
                 {
-                    ProcessRequests();
-                }
-            }
-        }
-
-        public void ProcessRequests()
-        {
-            if (_cancellationTokenSource != null)
-            {
-                _cancellationTokenSource.Cancel();
-            }
-
-            _cancellationTokenSource = new CancellationTokenSource();
-            Task.Run(() => ProcessRequestsAsync(_cancellationTokenSource.Token));
-        }
-
-        private async Task ProcessRequestsAsync(CancellationToken cancellationToken)
-        {
-            while (!cancellationToken.IsCancellationRequested && _requestQueue.Count > 0 && !IsPaused)
-            {
-                var request = _requestQueue.Peek();
-                
-                if (request.IsSpecialOrder)
-                {
-                    IsSpecialOrderActive = true;
+                    StartProcessing();
                 }
 
-                await MoveToFloor(request.TargetFloor, cancellationToken);
-                
-                if (cancellationToken.IsCancellationRequested) break;
-
-                await OpenDoor();
-                await Task.Delay(2000, cancellationToken); // Wait for door to stay open
-                await CloseDoor();
-
-                OnRequestCompleted?.Invoke(this, new ElevatorEventArgs(Id, CurrentFloor, request));
-                _requestQueue.Dequeue();
-
-                if (request.IsSpecialOrder)
-                {
-                    IsSpecialOrderActive = false;
-                }
-            }
-
-            IsMoving = false;
-            CurrentDirection = Direction.None;
-        }
-
-        private async Task MoveToFloor(int targetFloor, CancellationToken cancellationToken)
-        {
-            IsMoving = true;
-            CurrentDirection = targetFloor > CurrentFloor ? Direction.Up : Direction.Down;
-
-            while (CurrentFloor != targetFloor && !cancellationToken.IsCancellationRequested)
-            {
-                await Task.Delay(Speed, cancellationToken);
-                
-                if (cancellationToken.IsCancellationRequested) break;
-
-                CurrentFloor += CurrentDirection == Direction.Up ? 1 : -1;
-                OnFloorChanged?.Invoke(this, new ElevatorEventArgs(Id, CurrentFloor, null));
-            }
-        }
-
-        public async Task OpenDoor()
-        {
-            if (!IsDoorOpen)
-            {
-                IsDoorOpen = true;
-                OnDoorStateChanged?.Invoke(this, new ElevatorEventArgs(Id, CurrentFloor, null));
-            }
-        }
-
-        public async Task CloseDoor()
-        {
-            if (IsDoorOpen)
-            {
-                IsDoorOpen = false;
-                OnDoorStateChanged?.Invoke(this, new ElevatorEventArgs(Id, CurrentFloor, null));
+                return true;
             }
         }
 
         public void Pause()
         {
-            IsPaused = true;
-            if (_cancellationTokenSource != null)
+            lock (_lock)
             {
-                _cancellationTokenSource.Cancel();
+                IsPaused = true;
+                IsMoving = false;
+                _cancellation.Cancel();
             }
         }
 
         public void Resume()
         {
-            IsPaused = false;
-            ProcessRequests();
+            lock (_lock)
+            {
+                if (!IsPaused) return;
+
+                IsPaused = false;
+                StartProcessing();
+            }
         }
 
         public void EmergencyStop()
         {
             Pause();
-            IsMoving = false;
             CurrentDirection = Direction.None;
-            CloseDoor().Wait();
+            CloseDoor();
         }
 
-        // Devuelve la próxima solicitud de piso (si existe)
+        // Detiene el ascensor y libera la orden especial si la tenía
+        public void Shutdown()
+        {
+            lock (_lock)
+            {
+                Pause();
+                _requests.Clear();
+                ReleaseSpecialOrder();
+            }
+        }
+
+        public void OpenDoor() => SetDoor(true);
+
+        public void CloseDoor() => SetDoor(false);
+
+        // Próxima parada según la dirección actual
         public int? NextRequest
         {
             get
             {
-                lock (_lockObject)
+                lock (_lock)
                 {
-                    if (_requestQueue.Count > 0)
+                    if (_requests.Count == 0) return null;
+
+                    var special = _requests.FirstOrDefault(r => r.IsSpecialOrder);
+                    if (special != null) return special.TargetFloor;
+
+                    var next = CurrentDirection switch
                     {
-                        return _requestQueue.Peek().TargetFloor;
-                    }
-                    return null;
+                        Direction.Up => _requests.Where(r => r.TargetFloor > CurrentFloor).MinBy(r => r.TargetFloor),
+                        Direction.Down => _requests.Where(r => r.TargetFloor < CurrentFloor).MaxBy(r => r.TargetFloor),
+                        _ => null
+                    };
+
+                    return (next ?? _requests[0]).TargetFloor;
                 }
             }
         }
 
-        // Propiedad para obtener las solicitudes pendientes
         public List<ElevatorRequest> PendingRequests
         {
             get
             {
-                lock (_lockObject)
+                lock (_lock)
                 {
-                    return new List<ElevatorRequest>(_requestQueue);
+                    return new List<ElevatorRequest>(_requests);
                 }
             }
+        }
+
+        // Se llama siempre con _lock tomado
+        private void StartProcessing()
+        {
+            _cancellation.Cancel();
+            _cancellation = new CancellationTokenSource();
+            IsMoving = true;
+
+            var token = _cancellation.Token;
+            Task.Run(() => ProcessRequestsAsync(token));
+        }
+
+        private async Task ProcessRequestsAsync(CancellationToken token)
+        {
+            try
+            {
+                while (true)
+                {
+                    ElevatorRequest request;
+
+                    lock (_lock)
+                    {
+                        if (token.IsCancellationRequested) return;
+
+                        if (_requests.Count == 0)
+                        {
+                            IsMoving = false;
+                            CurrentDirection = Direction.None;
+                            return;
+                        }
+
+                        request = SelectNextRequest();
+                        CurrentDirection = DirectionTo(request.TargetFloor);
+                    }
+
+                    CloseDoor();
+                    await MoveToAsync(request, token);
+                    await ServeAsync(request, token);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Pausa, parada de emergencia u orden especial: lo pendiente sigue en la lista
+            }
+        }
+
+        // Orden especial primero. Si no hay, sigue en la dirección actual hasta la solicitud
+        // más lejana y después cambia de sentido. Si estaba detenido, atiende la más antigua.
+        private ElevatorRequest SelectNextRequest()
+        {
+            var special = _requests.FirstOrDefault(r => r.IsSpecialOrder);
+            if (special != null) return special;
+
+            var highest = _requests.Where(r => r.TargetFloor > CurrentFloor).MaxBy(r => r.TargetFloor);
+            var lowest = _requests.Where(r => r.TargetFloor < CurrentFloor).MinBy(r => r.TargetFloor);
+
+            return CurrentDirection switch
+            {
+                Direction.Up => highest ?? lowest ?? _requests[0],
+                Direction.Down => lowest ?? highest ?? _requests[0],
+                _ => _requests[0]
+            };
+        }
+
+        private async Task MoveToAsync(ElevatorRequest target, CancellationToken token)
+        {
+            while (CurrentFloor != target.TargetFloor)
+            {
+                await Task.Delay(Speed, token);
+
+                ElevatorRequest? intermediate;
+
+                lock (_lock)
+                {
+                    token.ThrowIfCancellationRequested();
+                    CurrentFloor += CurrentDirection == Direction.Up ? 1 : -1;
+
+                    // Una orden especial no hace paradas intermedias
+                    intermediate = target.IsSpecialOrder
+                        ? null
+                        : _requests.FirstOrDefault(r => r != target && r.TargetFloor == CurrentFloor);
+                }
+
+                OnFloorChanged?.Invoke(this, new ElevatorEventArgs(Id, CurrentFloor));
+
+                if (intermediate != null)
+                {
+                    await ServeAsync(intermediate, token);
+                }
+            }
+        }
+
+        private async Task ServeAsync(ElevatorRequest request, CancellationToken token)
+        {
+            OpenDoor();
+            await Task.Delay(DoorOpenMilliseconds, token);
+            CloseDoor();
+
+            lock (_lock)
+            {
+                token.ThrowIfCancellationRequested();
+                _requests.Remove(request);
+
+                if (request.IsSpecialOrder)
+                {
+                    ReleaseSpecialOrder();
+                }
+            }
+
+            OnRequestCompleted?.Invoke(this, new ElevatorEventArgs(Id, CurrentFloor, request));
+        }
+
+        private void ReleaseSpecialOrder() =>
+            Interlocked.CompareExchange(ref _specialOrderOwner, null, this);
+
+        private Direction DirectionTo(int floor) =>
+            floor > CurrentFloor ? Direction.Up : floor < CurrentFloor ? Direction.Down : CurrentDirection;
+
+        private void SetDoor(bool open)
+        {
+            if (IsDoorOpen == open) return;
+
+            IsDoorOpen = open;
+            OnDoorStateChanged?.Invoke(this, new ElevatorEventArgs(Id, CurrentFloor));
         }
     }
 
     public enum Direction
     {
+        None,
         Up,
-        Down,
-        None
+        Down
     }
 
     public class ElevatorRequest
     {
-        public int TargetFloor { get; set; }
-        public bool IsSpecialOrder { get; set; }
-        public string? SpecialCode { get; set; }
-        public DateTime RequestTime { get; set; }
+        public int TargetFloor { get; }
+        public bool IsSpecialOrder { get; }
 
-        public ElevatorRequest(int targetFloor, bool isSpecialOrder = false, string? specialCode = null)
+        public ElevatorRequest(int targetFloor, bool isSpecialOrder = false)
         {
             TargetFloor = targetFloor;
             IsSpecialOrder = isSpecialOrder;
-            SpecialCode = specialCode;
-            RequestTime = DateTime.Now;
         }
     }
 
     public class ElevatorEventArgs : EventArgs
     {
         public int ElevatorId { get; }
-        public int Floor { get; }
-        public ElevatorRequest Request { get; }
+        public int CurrentFloor { get; }
+        public ElevatorRequest? Request { get; }
 
-        public ElevatorEventArgs(int elevatorId, int floor, ElevatorRequest request)
+        public ElevatorEventArgs(int elevatorId, int currentFloor, ElevatorRequest? request = null)
         {
             ElevatorId = elevatorId;
-            Floor = floor;
+            CurrentFloor = currentFloor;
             Request = request;
         }
     }
-} 
+}
