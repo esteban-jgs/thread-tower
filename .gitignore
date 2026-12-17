@@ -1,0 +1,13 @@
+# Build output
+bin/
+obj/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+Backup*/
+UpgradeLog*.htm
+
+# Test results
+TestResults/
