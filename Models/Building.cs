@@ -1,126 +1,79 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using ElevatorControlSystem.Models;
-
 namespace ElevatorControlSystem.Models
 {
     public class Building
     {
-        public int Id { get; private set; }
-        public int NumberOfFloors { get; private set; }
-        public List<Elevator> Elevators { get; private set; }
-        public bool IsPaused { get; private set; }
+        public int Id { get; }
+        public int NumberOfFloors { get; }
+        public List<Elevator> Elevators { get; } = new();
 
-        public event EventHandler<BuildingEventArgs> OnElevatorStateChanged = delegate { };
+        // Se dispara con cada cambio de piso, puerta o solicitud
+        public event EventHandler? OnElevatorStateChanged;
 
         public Building(int id, int numberOfFloors, int numberOfElevators)
         {
             Id = id;
             NumberOfFloors = numberOfFloors;
-            Elevators = new List<Elevator>();
-            IsPaused = false;
 
-            // Initialize elevators
-            for (int i = 0; i < numberOfElevators; i++)
+            for (int i = 1; i <= numberOfElevators; i++)
             {
-                var elevator = new Elevator(i + 1);
-                elevator.OnFloorChanged += Elevator_OnFloorChanged;
-                elevator.OnRequestCompleted += Elevator_OnRequestCompleted;
+                var elevator = new Elevator(i);
+                elevator.OnFloorChanged += Elevator_StateChanged;
+                elevator.OnDoorStateChanged += Elevator_StateChanged;
+                elevator.OnRequestCompleted += Elevator_StateChanged;
                 Elevators.Add(elevator);
             }
         }
 
-        private void Elevator_OnFloorChanged(object? sender, ElevatorEventArgs e)
+        // Llamada desde un piso: atiende el ascensor más cercano
+        public void CallElevatorToFloor(int floor)
         {
-            OnElevatorStateChanged?.Invoke(this, new BuildingEventArgs(Id, e));
-        }
-
-        private void Elevator_OnRequestCompleted(object? sender, ElevatorEventArgs e)
-        {
-            OnElevatorStateChanged?.Invoke(this, new BuildingEventArgs(Id, e));
-        }
-
-        public void RequestElevator(int floor, int elevatorId, bool isSpecialOrder = false, string? specialCode = null)
-        {
-            if (IsPaused) return;
-
-            var elevator = Elevators.FirstOrDefault(e => e.Id == elevatorId);
+            var elevator = FindBestElevator(floor);
             if (elevator == null) return;
 
-            var request = new ElevatorRequest(floor, isSpecialOrder, specialCode);
-            elevator.AddRequest(request);
+            elevator.AddRequest(new ElevatorRequest(floor));
+            NotifyStateChanged();
         }
 
-        private Elevator? FindBestElevator(int targetFloor)
+        // Solicitud desde el panel de un ascensor. Devuelve false si se rechaza.
+        public bool RequestElevator(int floor, int elevatorId, bool isSpecialOrder = false)
         {
-            // If there's a special order active, find that elevator
-            var specialOrderElevator = Elevators.FirstOrDefault(e => e.IsSpecialOrderActive);
-            if (specialOrderElevator != null) return specialOrderElevator;
+            var elevator = FindElevator(elevatorId);
+            if (elevator == null) return false;
 
-            // Find the closest available elevator
-            return Elevators
-                .OrderBy(e => Math.Abs(e.CurrentFloor - targetFloor))
-                .FirstOrDefault();
+            bool accepted = elevator.AddRequest(new ElevatorRequest(floor, isSpecialOrder));
+            NotifyStateChanged();
+            return accepted;
         }
 
-        public void PauseAll()
-        {
-            IsPaused = true;
-            foreach (var elevator in Elevators)
-            {
-                elevator.Pause();
-            }
-        }
+        public void PauseAll() => Elevators.ForEach(e => e.Pause());
 
-        public void ResumeAll()
-        {
-            IsPaused = false;
-            foreach (var elevator in Elevators)
-            {
-                elevator.Resume();
-            }
-        }
+        public void ResumeAll() => Elevators.ForEach(e => e.Resume());
 
-        public void EmergencyStopAll()
-        {
-            foreach (var elevator in Elevators)
-            {
-                elevator.EmergencyStop();
-            }
-        }
+        public void EmergencyStopAll() => Elevators.ForEach(e => e.EmergencyStop());
 
-        public void SetElevatorSpeed(int elevatorId, int speed)
-        {
-            var elevator = Elevators.FirstOrDefault(e => e.Id == elevatorId);
-            if (elevator != null)
-            {
-                elevator.Speed = speed;
-            }
-        }
+        public void ShutdownAll() => Elevators.ForEach(e => e.Shutdown());
+
+        public void SetAllElevatorsSpeed(int speed) => Elevators.ForEach(e => e.Speed = speed);
 
         public void OpenElevatorDoor(int elevatorId)
         {
-            var elevator = Elevators.FirstOrDefault(e => e.Id == elevatorId);
-            elevator?.OpenDoor();
+            var elevator = FindElevator(elevatorId);
+
+            // La puerta solo se abre con el ascensor detenido
+            if (elevator is { IsMoving: false }) elevator.OpenDoor();
         }
 
-        public void CloseElevatorDoor(int elevatorId)
-        {
-            var elevator = Elevators.FirstOrDefault(e => e.Id == elevatorId);
-            elevator?.CloseDoor();
-        }
+        public void CloseElevatorDoor(int elevatorId) => FindElevator(elevatorId)?.CloseDoor();
+
+        private Elevator? FindElevator(int elevatorId) => Elevators.FirstOrDefault(e => e.Id == elevatorId);
+
+        private Elevator? FindBestElevator(int floor) =>
+            Elevators
+                .Where(e => !e.IsSpecialOrderActive)
+                .MinBy(e => Math.Abs(e.CurrentFloor - floor));
+
+        private void Elevator_StateChanged(object? sender, ElevatorEventArgs e) => NotifyStateChanged();
+
+        private void NotifyStateChanged() => OnElevatorStateChanged?.Invoke(this, EventArgs.Empty);
     }
-
-    public class BuildingEventArgs : EventArgs
-    {
-        public int BuildingId { get; }
-        public ElevatorEventArgs ElevatorEvent { get; }
-
-        public BuildingEventArgs(int buildingId, ElevatorEventArgs elevatorEvent)
-        {
-            BuildingId = buildingId;
-            ElevatorEvent = elevatorEvent;
-        }
-    }
-} 
+}
