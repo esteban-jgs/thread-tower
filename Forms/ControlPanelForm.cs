@@ -237,6 +237,7 @@ namespace ElevatorControlSystem.Forms
             };
             _speedSelector.Items.AddRange(new object[] { "Lento", "Normal", "Rápido" });
             _speedSelector.SelectedIndex = 1;
+            _speedSelector.SelectedIndexChanged += SpeedSelector_SelectedIndexChanged;
 
             // Special order section
             var specialOrderLabel = new Label
