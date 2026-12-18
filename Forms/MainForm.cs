@@ -9,9 +9,13 @@ namespace ElevatorControlSystem.Forms
         private const string SpecialOrderCode = "1234";
 
         private const int FLOOR_HEIGHT = 48;
-        private const int ELEVATOR_WIDTH = 90;
-        private const int BUILDING_WIDTH = 320;
-        private const int BUILDING_MARGIN = 64;
+        private const int MAX_ELEVATOR_WIDTH = 90;
+        private const int ELEVATOR_GAP = 4;
+        private const int MIN_BUILDING_WIDTH = 260;
+        private const int MAX_BUILDING_WIDTH = 480;
+        private const int BUILDING_MARGIN = 32;
+        private const int FLOOR_LABEL_WIDTH = 80;   // espacio del texto "Piso N"
+        private const int FLOOR_BUTTONS_WIDTH = 64; // espacio de los botones ▲ ▼ y del punto naranja
         private const int REQUEST_PANEL_WIDTH = 280;
         private const int MAIN_MARGIN = 48;
         private const int RIGHT_MARGIN = 40;
@@ -42,20 +46,26 @@ namespace ElevatorControlSystem.Forms
         private readonly List<Building> _buildings = new();
         private Button _restartButton = null!;
 
+        // Avisa al panel de control cuántos edificios, pisos y ascensores hay
+        public event Action<int, int, int>? BuildingsConfigured;
+
         public MainForm()
         {
             InitializeComponent();
             DoubleBuffered = true;
             BackColor = Color.White;
-            Resize += (_, _) => PlaceRestartButton();
+            Resize += (_, _) =>
+            {
+                PlaceRestartButton();
+                Invalidate();
+            };
         }
 
         private void InitializeComponent()
         {
             SuspendLayout();
-            AutoScaleDimensions = new SizeF(6F, 13F);
-            AutoScaleMode = AutoScaleMode.Font;
-            ClientSize = new Size(1920, 1080);
+            ClientSize = new Size(1280, 720);
+            WindowState = FormWindowState.Maximized;
             Padding = new Padding(MAIN_MARGIN);
             Name = "MainForm";
             Text = "Sistema de Control de Ascensores";
@@ -94,6 +104,7 @@ namespace ElevatorControlSystem.Forms
                 _buildings.Add(building);
             }
 
+            BuildingsConfigured?.Invoke(numberOfBuildings, floorsPerBuilding, elevatorsPerBuilding);
             Invalidate();
         }
 
@@ -179,15 +190,26 @@ namespace ElevatorControlSystem.Forms
 
         // ---------- Dibujo ----------
 
-        private static int BuildingX(Building building) =>
-            (building.Id - 1) * (BUILDING_WIDTH + BUILDING_MARGIN) + BUILDING_MARGIN;
+        // Los edificios se reparten el espacio que deja libre el panel de solicitudes
+        private int BuildingWidth
+        {
+            get
+            {
+                int available = ClientSize.Width - REQUEST_PANEL_WIDTH - RIGHT_MARGIN - BUILDING_MARGIN;
+                int width = available / Math.Max(1, _buildings.Count) - BUILDING_MARGIN;
+                return Math.Clamp(width, MIN_BUILDING_WIDTH, MAX_BUILDING_WIDTH);
+            }
+        }
+
+        private int BuildingX(Building building) =>
+            (building.Id - 1) * (BuildingWidth + BUILDING_MARGIN) + BUILDING_MARGIN;
 
         private static int FloorY(Building building, int floor) =>
             BUILDINGS_TOP + (building.NumberOfFloors - floor) * FLOOR_HEIGHT + 16;
 
-        private static (Rectangle Up, Rectangle Down) FloorButtons(Building building, int floor)
+        private (Rectangle Up, Rectangle Down) FloorButtons(Building building, int floor)
         {
-            int x = BuildingX(building) + BUILDING_WIDTH - 44;
+            int x = BuildingX(building) + BuildingWidth - 44;
             int y = FloorY(building, floor) + 8;
             return (new Rectangle(x, y, 15, 15), new Rectangle(x, y + 20, 15, 15));
         }
@@ -225,7 +247,8 @@ namespace ElevatorControlSystem.Forms
         private void DrawBuilding(Graphics g, Building building)
         {
             int x = BuildingX(building);
-            var area = new Rectangle(x, BUILDINGS_TOP, BUILDING_WIDTH, building.NumberOfFloors * FLOOR_HEIGHT + 32);
+            int width = BuildingWidth;
+            var area = new Rectangle(x, BUILDINGS_TOP, width, building.NumberOfFloors * FLOOR_HEIGHT + 32);
 
             DrawCard(g, area, _brushFondoEdificio, _penEdificio);
             g.DrawString($"Edificio {building.Id}", _fontSubtitulo, _brushTexto, x + 24, BUILDINGS_TOP - 36);
@@ -233,7 +256,7 @@ namespace ElevatorControlSystem.Forms
             for (int floor = 1; floor <= building.NumberOfFloors; floor++)
             {
                 int y = FloorY(building, floor);
-                g.DrawLine(_penPiso, x + 24, y, x + BUILDING_WIDTH - 24, y);
+                g.DrawLine(_penPiso, x + 24, y, x + width - 24, y);
                 g.DrawString($"Piso {floor}", _fontNormal, _brushTexto, x + 32, y + 8);
 
                 var (up, down) = FloorButtons(building, floor);
@@ -241,19 +264,20 @@ namespace ElevatorControlSystem.Forms
                 DrawFloorButton(g, down, "▼");
             }
 
-            int spacing = building.Elevators.Count > 1
-                ? (BUILDING_WIDTH - 64 - ELEVATOR_WIDTH * building.Elevators.Count) / (building.Elevators.Count - 1)
-                : 0;
+            // Los ascensores van entre el texto del piso y los botones, sin taparse entre sí
+            int count = building.Elevators.Count;
+            int lane = width - FLOOR_LABEL_WIDTH - FLOOR_BUTTONS_WIDTH;
+            int elevatorWidth = Math.Min(MAX_ELEVATOR_WIDTH, (lane - ELEVATOR_GAP * (count - 1)) / count);
 
-            for (int i = 0; i < building.Elevators.Count; i++)
+            for (int i = 0; i < count; i++)
             {
-                DrawElevator(g, building, building.Elevators[i], x + 32 + i * (ELEVATOR_WIDTH + spacing));
+                DrawElevator(g, building, building.Elevators[i], x + FLOOR_LABEL_WIDTH + i * (elevatorWidth + ELEVATOR_GAP), elevatorWidth);
             }
 
             // Punto naranja en cada piso con solicitudes pendientes
             foreach (var request in building.Elevators.SelectMany(e => e.PendingRequests))
             {
-                g.FillEllipse(Brushes.Orange, x + BUILDING_WIDTH - 60, FloorY(building, request.TargetFloor) + 15, 10, 10);
+                g.FillEllipse(Brushes.Orange, x + width - 60, FloorY(building, request.TargetFloor) + 15, 10, 10);
             }
         }
 
@@ -264,10 +288,10 @@ namespace ElevatorControlSystem.Forms
             g.DrawString(symbol, _fontPeque, Brushes.Black, area.X + 2, area.Y);
         }
 
-        private void DrawElevator(Graphics g, Building building, Elevator elevator, int x)
+        private void DrawElevator(Graphics g, Building building, Elevator elevator, int x, int width)
         {
             int y = FloorY(building, elevator.CurrentFloor) + 8;
-            var area = new Rectangle(x, y, ELEVATOR_WIDTH, FLOOR_HEIGHT - 16);
+            var area = new Rectangle(x, y, width, FLOOR_HEIGHT - 16);
 
             var (color, status) =
                 elevator.IsSpecialOrderActive ? (_brushAscensorEspecial, "ORDEN ESPECIAL") :
@@ -278,19 +302,27 @@ namespace ElevatorControlSystem.Forms
 
             if (elevator.IsDoorOpen)
             {
-                g.FillRectangle(_brushPuertaAbierta, x, y, ELEVATOR_WIDTH, 16);
-                g.DrawString("PUERTA ABIERTA", _fontPeque, _brushTexto, x + 6, y + 2);
-            }
-            else
-            {
-                g.DrawString($"Ascensor {elevator.Id}", _fontNormal, _brushTexto, x + 8, y + 4);
+                g.FillRectangle(_brushPuertaAbierta, x + 1, y + 1, width - 2, 16);
             }
 
-            g.DrawString(status, _fontPeque, _brushTexto, x + 8, y + 18);
+            // Con varios ascensores no caben los textos completos: queda el número, el color
+            // (explicado arriba) y el próximo piso
+            if (width < MAX_ELEVATOR_WIDTH)
+            {
+                g.DrawString($"A{elevator.Id}", _fontNormal, _brushTexto, x + 4, y + 2);
+                if (elevator.NextRequest is int target)
+                {
+                    g.DrawString($"→ {target}", _fontNormal, _brushTexto, x + 4, y + 17);
+                }
+                return;
+            }
+
+            g.DrawString(elevator.IsDoorOpen ? "PUERTA ABIERTA" : $"Ascensor {elevator.Id}", _fontPeque, _brushTexto, x + 4, y + 3);
+            g.DrawString(status, _fontPeque, _brushTexto, x + 4, y + 18);
 
             if (elevator.NextRequest is int next)
             {
-                g.DrawString($"Próximo: Piso {next}", _fontPeque, _brushTexto, x + 8, y + FLOOR_HEIGHT - 16);
+                g.DrawString($"Próximo: Piso {next}", _fontPeque, _brushTexto, x + 4, y + FLOOR_HEIGHT - 16);
             }
         }
 

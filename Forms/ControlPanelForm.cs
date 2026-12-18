@@ -23,8 +23,7 @@ namespace ElevatorControlSystem.Forms
         private Button _closeDoorButton = new();
         private Button _groundFloorButton = new();
         private Button _topFloorButton = new();
-        
-        
+
         private readonly ImageList _buttonIcons = new ImageList();
         private bool _iconsEnabled = true;
 
@@ -33,7 +32,26 @@ namespace ElevatorControlSystem.Forms
             _mainForm = mainForm;
             InitializeIcons();
             InitializeComponent();
-            _speedSelector.SelectedIndexChanged += SpeedSelector_SelectedIndexChanged;
+            _mainForm.BuildingsConfigured += UpdateSelectors;
+        }
+
+        // Se llama al inicio y cada vez que se usa "Volver al menú"
+        private void UpdateSelectors(int buildings, int floors, int elevators)
+        {
+            Fill(_buildingSelector, "Edificio", buildings);
+            Fill(_floorSelector, "Piso", floors);
+            Fill(_elevatorSelector, "Ascensor", elevators);
+            ApplySpeed();
+        }
+
+        private static void Fill(ComboBox selector, string name, int count)
+        {
+            selector.Items.Clear();
+            for (int i = 1; i <= count; i++)
+            {
+                selector.Items.Add($"{name} {i}");
+            }
+            selector.SelectedIndex = 0;
         }
 
         private void InitializeIcons()
@@ -91,8 +109,8 @@ namespace ElevatorControlSystem.Forms
                     g.Clear(Color.Transparent);
                     g.DrawRectangle(Pens.Black, 4, 4, 16, 16);
                     g.DrawLine(Pens.Black, 12, 4, 12, 20);
-                    g.FillRectangle(Brushes.LightYellow, 5, 5, 7, 14); 
-                    g.FillRectangle(Brushes.LightYellow, 13, 5, 7, 14); 
+                    g.FillRectangle(Brushes.LightYellow, 5, 5, 7, 14);
+                    g.FillRectangle(Brushes.LightYellow, 13, 5, 7, 14);
                 }
                 _buttonIcons.Images.Add("openDoor", openDoorIcon);
 
@@ -103,8 +121,8 @@ namespace ElevatorControlSystem.Forms
                     g.Clear(Color.Transparent);
                     g.DrawRectangle(Pens.Black, 4, 4, 16, 16);
                     g.DrawLine(Pens.Black, 12, 4, 12, 20);
-                    g.FillRectangle(Brushes.Gray, 5, 5, 7, 14); 
-                    g.FillRectangle(Brushes.Gray, 13, 5, 7, 14); 
+                    g.FillRectangle(Brushes.Gray, 5, 5, 7, 14);
+                    g.FillRectangle(Brushes.Gray, 13, 5, 7, 14);
                 }
                 _buttonIcons.Images.Add("closeDoor", closeDoorIcon);
 
@@ -150,7 +168,7 @@ namespace ElevatorControlSystem.Forms
         private void ConfigureButtonWithIcon(Button button, string iconKey, string text)
         {
             button.Text = text;
-            
+
             try
             {
                 if (_iconsEnabled && _buttonIcons.Images.ContainsKey(iconKey))
@@ -176,9 +194,8 @@ namespace ElevatorControlSystem.Forms
             this.Text = "Panel de Control de Ascensores";
             this.Size = new System.Drawing.Size(400, 600);
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
-            this.MaximizeBox = false;
+            this.ControlBox = false; // sin el panel no se puede controlar el sistema
             this.StartPosition = FormStartPosition.CenterScreen;
-            this.Icon = SystemIcons.Application;
 
             // Building selector
             var buildingLabel = new Label
@@ -237,7 +254,7 @@ namespace ElevatorControlSystem.Forms
             };
             _speedSelector.Items.AddRange(new object[] { "Lento", "Normal", "Rápido" });
             _speedSelector.SelectedIndex = 1;
-            _speedSelector.SelectedIndexChanged += SpeedSelector_SelectedIndexChanged;
+            _speedSelector.SelectedIndexChanged += (_, _) => ApplySpeed();
 
             // Special order section
             var specialOrderLabel = new Label
@@ -297,7 +314,7 @@ namespace ElevatorControlSystem.Forms
                 BackColor = System.Drawing.Color.Red,
                 ForeColor = System.Drawing.Color.White
             };
-            ConfigureButtonWithIcon(_emergencyStopButton, "emergency", "Parada de Emergencia");
+            ConfigureButtonWithIcon(_emergencyStopButton, "emergency", "Emergencia");
             _emergencyStopButton.Click += EmergencyStopButton_Click;
 
             _openDoorButton = new Button
@@ -360,39 +377,6 @@ namespace ElevatorControlSystem.Forms
             });
         }
 
-        public void UpdateBuildingCount(int count)
-        {
-            _buildingSelector.Items.Clear();
-            for (int i = 1; i <= count; i++)
-            {
-                _buildingSelector.Items.Add($"Edificio {i}");
-            }
-            if (_buildingSelector.Items.Count > 0)
-                _buildingSelector.SelectedIndex = 0;
-        }
-
-        public void UpdateFloorCount(int count)
-        {
-            _floorSelector.Items.Clear();
-            for (int i = 1; i <= count; i++)
-            {
-                _floorSelector.Items.Add($"Piso {i}");
-            }
-            if (_floorSelector.Items.Count > 0)
-                _floorSelector.SelectedIndex = 0;
-        }
-
-        public void UpdateElevatorCount(int count)
-        {
-            _elevatorSelector.Items.Clear();
-            for (int i = 1; i <= count; i++)
-            {
-                _elevatorSelector.Items.Add($"Ascensor {i}");
-            }
-            if (_elevatorSelector.Items.Count > 0)
-                _elevatorSelector.SelectedIndex = 0;
-        }
-
         private void RequestButton_Click(object? sender, EventArgs e)
         {
             if (_buildingSelector.SelectedIndex == -1 || _floorSelector.SelectedIndex == -1 || _elevatorSelector.SelectedIndex == -1)
@@ -407,54 +391,20 @@ namespace ElevatorControlSystem.Forms
             bool isSpecialOrder = _specialOrderCheckbox.Checked;
             string? specialCode = isSpecialOrder ? _specialOrderCode.Text : null;
 
-            UpdateElevatorSpeed(building, elevator);
-    
             _mainForm.RequestElevator(building, floor, elevator, isSpecialOrder, specialCode);
         }
 
-        private void UpdateElevatorSpeed(int buildingId, int elevatorId)
+        // La velocidad vale para todos los ascensores
+        private void ApplySpeed()
         {
-            int speedValue;
-            string speedText = "";
-
-             switch (_speedSelector.SelectedIndex)
+            int millisecondsPerFloor = _speedSelector.SelectedIndex switch
             {
-               case 0: // Lento
-                  speedValue = 2000; 
-                  speedText = "lenta";
-                   break;
-               case 1: // Normal
-                   speedValue = 1000; 
-                   speedText = "normal";
-                  break;
-               case 2: // Rápido
-                 speedValue = 500;  
-                 speedText = "rápida";
-                 break;
-               default:
-                 speedValue = 1000; 
-                 speedText = "normal";
-                  break;
-            }
-    
-            _mainForm.SetAllElevatorsSpeed(speedValue);
+                0 => 2000, // Lento
+                2 => 500,  // Rápido
+                _ => 1000  // Normal
+            };
 
-            var tooltip = new ToolTip();
-            tooltip.Show($"Velocidad cambiada a {speedText} para todos los ascensores", 
-                      _speedSelector, 
-                      _speedSelector.Width, 
-                       0, 
-                       1500);             
-        }
-
-        private void SpeedSelector_SelectedIndexChanged(object? sender, EventArgs e)
-        {
-           if (_buildingSelector.SelectedIndex != -1 && _elevatorSelector.SelectedIndex != -1)
-          {
-             int building = _buildingSelector.SelectedIndex + 1;
-             int elevator = _elevatorSelector.SelectedIndex + 1;
-              UpdateElevatorSpeed(building, elevator);
-          }
+            _mainForm.SetAllElevatorsSpeed(millisecondsPerFloor);
         }
 
         private void PauseButton_Click(object? sender, EventArgs e)
@@ -469,7 +419,7 @@ namespace ElevatorControlSystem.Forms
 
         private void EmergencyStopButton_Click(object? sender, EventArgs e)
         {
-            if (MessageBox.Show("¿Está seguro de que desea realizar una parada de emergencia?", "Parada de Emergencia", 
+            if (MessageBox.Show("¿Está seguro de que desea realizar una parada de emergencia?", "Parada de Emergencia",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
             {
                 _mainForm.EmergencyStop();
