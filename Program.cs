@@ -1,7 +1,6 @@
 using System;
+using System.Drawing;
 using System.Windows.Forms;
-using ElevatorControlSystem.Models;
-using ElevatorControlSystem;
 using ElevatorControlSystem.Forms;
 
 namespace ElevatorControlSystem
@@ -14,133 +13,64 @@ namespace ElevatorControlSystem
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
-            var mainForm = new ElevatorControlSystem.Forms.MainForm();  
+            using var configForm = new ConfigurationForm();
+            if (configForm.ShowDialog() != DialogResult.OK) return;
+
+            var mainForm = new MainForm();
             var controlPanel = new ControlPanelForm(mainForm);
 
-            using (var configForm = new ConfigurationForm())
-            {
-                if (configForm.ShowDialog() == DialogResult.OK)
-                {
-                    mainForm.InitializeBuildings(
-                        configForm.NumberOfBuildings,
-                        configForm.FloorsPerBuilding,
-                        configForm.ElevatorsPerBuilding
-                    );
+            mainForm.InitializeBuildings(
+                configForm.NumberOfBuildings,
+                configForm.FloorsPerBuilding,
+                configForm.ElevatorsPerBuilding
+            );
 
-                    controlPanel.UpdateBuildingCount(configForm.NumberOfBuildings);
-                    controlPanel.UpdateFloorCount(configForm.FloorsPerBuilding);
-                    controlPanel.UpdateElevatorCount(configForm.ElevatorsPerBuilding);
+            mainForm.Show();
+            controlPanel.Show(mainForm);
 
-                    mainForm.Show();
-                    
-                    controlPanel.Show();
-                    controlPanel.BringToFront();
-                    
-                    Application.Run(new ApplicationContext(mainForm));
-                }
-            }
+            Application.Run(mainForm);
         }
     }
 
     public class ConfigurationForm : Form
     {
-        public int NumberOfBuildings { get; private set; }
-        public int FloorsPerBuilding { get; private set; }
-        public int ElevatorsPerBuilding { get; private set; }
+        private readonly NumericUpDown _buildingCount = CreateInput(20, minimum: 1, maximum: 4, value: 1);
+        private readonly NumericUpDown _floorCount = CreateInput(60, minimum: 3, maximum: 10, value: 5);
+        private readonly NumericUpDown _elevatorCount = CreateInput(100, minimum: 1, maximum: 4, value: 2);
 
-        private NumericUpDown _buildingCount = new();
-        private NumericUpDown _floorCount = new();
-        private NumericUpDown _elevatorCount = new();
-        private Button _okButton = new();
+        public int NumberOfBuildings => (int)_buildingCount.Value;
+        public int FloorsPerBuilding => (int)_floorCount.Value;
+        public int ElevatorsPerBuilding => (int)_elevatorCount.Value;
 
         public ConfigurationForm()
         {
-            InitializeComponent();
-            _buildingCount.Minimum = 1;
-            _buildingCount.Maximum = 4;
-            _floorCount.Minimum = 3;
-            _floorCount.Maximum = 10;
-            _elevatorCount.Minimum = 1;
-            _elevatorCount.Maximum = 4;
-        }
+            Text = "Configuración del sistema";
+            ClientSize = new Size(300, 200);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
 
-        private void InitializeComponent()
-        {
-            this.Text = "System Configuration";
-            this.Size = new System.Drawing.Size(300, 250);
-            this.FormBorderStyle = FormBorderStyle.FixedDialog;
-            this.MaximizeBox = false;
-            this.StartPosition = FormStartPosition.CenterScreen;
-
-            // Building count
-            var buildingLabel = new Label
+            var okButton = new Button
             {
-                Text = "Number of Buildings:",
-                Location = new System.Drawing.Point(20, 20),
-                AutoSize = true
-            };
-            _buildingCount = new NumericUpDown
-            {
-                Location = new System.Drawing.Point(150, 20),
-                Minimum = 1,
-                Maximum = 10,
-                Value = 1
-            };
-
-            // Floor count
-            var floorLabel = new Label
-            {
-                Text = "Floors per Building:",
-                Location = new System.Drawing.Point(20, 60),
-                AutoSize = true
-            };
-            _floorCount = new NumericUpDown
-            {
-                Location = new System.Drawing.Point(150, 60),
-                Minimum = 1,
-                Maximum = 20,
-                Value = 5
-            };
-
-            // Elevator count
-            var elevatorLabel = new Label
-            {
-                Text = "Elevators per Building:",
-                Location = new System.Drawing.Point(20, 100),
-                AutoSize = true
-            };
-            _elevatorCount = new NumericUpDown
-            {
-                Location = new System.Drawing.Point(150, 100),
-                Minimum = 1,
-                Maximum = 5,
-                Value = 2
-            };
-
-            // OK button
-            _okButton = new Button
-            {
-                Text = "OK",
+                Text = "Iniciar",
                 DialogResult = DialogResult.OK,
-                Location = new System.Drawing.Point(100, 150),
-                Size = new System.Drawing.Size(100, 30)
+                Location = new Point(100, 150),
+                Size = new Size(100, 30)
             };
-            _okButton.Click += OkButton_Click;
+            AcceptButton = okButton;
 
-            // Add controls to form
-            this.Controls.AddRange(new Control[] {
-                buildingLabel, _buildingCount,
-                floorLabel, _floorCount,
-                elevatorLabel, _elevatorCount,
-                _okButton
+            Controls.AddRange(new Control[] {
+                CreateLabel("Edificios:", 20), _buildingCount,
+                CreateLabel("Pisos por edificio:", 60), _floorCount,
+                CreateLabel("Ascensores por edificio:", 100), _elevatorCount,
+                okButton
             });
         }
 
-        private void OkButton_Click(object? sender, EventArgs e)
-        {
-            NumberOfBuildings = (int)_buildingCount.Value;
-            FloorsPerBuilding = (int)_floorCount.Value;
-            ElevatorsPerBuilding = (int)_elevatorCount.Value;
-        }
+        private static Label CreateLabel(string text, int y) =>
+            new() { Text = text, Location = new Point(20, y + 2), AutoSize = true };
+
+        private static NumericUpDown CreateInput(int y, int minimum, int maximum, int value) =>
+            new() { Location = new Point(180, y), Width = 100, Minimum = minimum, Maximum = maximum, Value = value };
     }
-} 
+}
