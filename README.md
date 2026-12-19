@@ -8,6 +8,10 @@ Concurrent elevator simulation in C# and Windows Forms. Up to four buildings wit
 
 Built for the Operating Systems course at Universidad Nacional de Costa Rica (UNA) to practice concurrency, synchronization and mutual exclusion. The interface is in Spanish.
 
+<p align="center">
+  <img src="docs/screenshot.png" alt="Four buildings with elevators moving at the same time and the list of pending requests" width="860" />
+</p>
+
 ## Features
 
 - **Independent elevators:** each one processes its own requests in a separate task, so they all move in parallel.
